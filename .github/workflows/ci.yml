@@ -53,5 +53,5 @@ jobs:
         with:
           context: .
           push: false
-          cache-from: type=gha,scope=linux-amd64
-          cache-to: type=gha,scope=linux-amd64,mode=max
+          cache-from: type=gha,scope=buildkit-linux-amd64
+          cache-to: type=gha,scope=buildkit-linux-amd64,mode=max
