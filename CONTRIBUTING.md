@@ -16,11 +16,12 @@ make run
 ```
 
 Open <http://localhost:3000>. Configuration works like in Symfony: [`.env`](.env) is
-committed and holds the development defaults with empty tokens (`LOG_LEVEL=debug`, the
-media proxy enabled with its cache in `target/media`, the SWAT.io channels). `.env.local`
-is ignored by git, is loaded after `.env` and overrides it: put your tokens there, and
-e.g. `API_VIDEO_ENABLED=true` with `API_VIDEO_TOKEN` to test the api.video transcoding.
-Never put secrets into `.env`. There is no file watcher: stop it with Ctrl+C and run
+committed and holds the development defaults with empty tokens (port 3000,
+`LOG_LEVEL=debug`, the media proxy enabled with its cache in `target/media`, the SWAT.io
+channels). `.env.local` is ignored by git, is loaded after `.env` and overrides it: put your tokens, workspace and
+channel ids there, and e.g. `API_VIDEO_ENABLED=true` with `API_VIDEO_TOKEN` to test the api.video transcoding.
+Never put secrets into `.env`. For the code layout see
+[Architecture](docs/architecture.md). There is no file watcher: stop it with Ctrl+C and run
 `make run` again after a change.
 
 | Command | What it does |
@@ -55,7 +56,9 @@ make lint
 make test
 ```
 
-- Every environment variable the code reads must be documented in the README.
+- Every environment variable the code reads must be documented in the
+  [README](README.md#configuration).
+- Update the pages in [`docs/`](docs) if you change documented behaviour.
 - Keep dependencies few. New crates need a reason in the pull request.
 
 ## Releasing
