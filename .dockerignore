@@ -1,0 +1,13 @@
+target
+.git
+.github
+.idea
+.cargo
+*.json
+*.md
+!README.md
+Makefile
+Dockerfile
+.env*
+tests
+docs

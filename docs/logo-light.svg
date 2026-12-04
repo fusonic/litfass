@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="440" height="120" viewBox="0 0 440 120" role="img" aria-label="Litfass">
+  <g transform="translate(8 10) scale(1.56)">
+    <defs>
+      <linearGradient id="shade-light" x1="0" x2="1" y1="0" y2="0">
+        <stop offset="0" stop-color="#000" stop-opacity="0.25"/>
+        <stop offset="0.3" stop-color="#fff" stop-opacity="0.16"/>
+        <stop offset="0.55" stop-color="#fff" stop-opacity="0"/>
+        <stop offset="1" stop-color="#000" stop-opacity="0.32"/>
+      </linearGradient>
+    </defs>
+    <circle cx="32" cy="4.6" r="2.4" fill="#1f5641"/>
+    <path d="M14 18 C14 10.5 22 6.4 32 6.4 C42 6.4 50 10.5 50 18 Z" fill="#1f5641"/>
+    <rect x="10" y="17" width="44" height="5.5" rx="2.75" fill="#1f5641"/>
+    <rect x="13" y="22.5" width="38" height="33" fill="#1f5641"/>
+    <rect x="15" y="25" width="7" height="28" rx="1.2" fill="#ef6351"/>
+    <rect x="24" y="25" width="16" height="28" rx="1.5" fill="#f5a524"/>
+    <rect x="42" y="25" width="7" height="28" rx="1.2" fill="#3ba9e6"/>
+    <rect x="13" y="22.5" width="38" height="33" fill="url(#shade-light)"/>
+    <rect x="11" y="55.5" width="42" height="6" rx="2" fill="#1f5641"/>
+  </g>
+  <text x="124" y="88" font-family="ui-sans-serif, system-ui, -apple-system, 'Segoe UI', 'Helvetica Neue', Arial, sans-serif" font-size="84" font-weight="700" letter-spacing="-2" fill="#1e2b36">litfass</text>
+</svg>

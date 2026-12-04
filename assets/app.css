@@ -1,0 +1,208 @@
+:root {
+    /* Two layers: a tight contact shadow and a soft, wide one. */
+    --media-shadow: 0 2px 6px rgba(0, 0, 0, 0.12), 0 14px 36px rgba(0, 0, 0, 0.22);
+}
+
+body {
+    margin: 0;
+    padding: 0;
+    font-family: 'DM Sans', sans-serif;
+    background-color: var(--background);
+    color: #000;
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: hidden;
+}
+
+.slideshow-container {
+    width: 100vw;
+    height: 100vh;
+    position: relative;
+    overflow: hidden;
+}
+
+.slide {
+    width: 100vw;
+    height: 100vh;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+    align-items: center;
+    padding: 20px;
+    box-sizing: border-box;
+    opacity: 0;
+    transition: opacity 1s ease-in-out;
+    position: absolute;
+    top: 0;
+    left: 0;
+}
+
+.slide.active {
+    opacity: 1;
+}
+
+.slide-content {
+    display: flex;
+    flex-direction: row;
+    align-items: center;
+    /* Centred: when the media column collapses, the text column keeps its width
+       and slides to the middle, so the text never re-wraps. */
+    justify-content: center;
+    width: 85vw;
+    height: 85vh;
+}
+
+.text-container {
+    flex: 0 0 50%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 20px;
+    height: 100%;
+    display: flex;
+    flex-direction: column;
+    justify-content: center;
+}
+
+/* Collapses to nothing for posts without media. Clipping is only active while
+   collapsed or animating, otherwise it would cut off the drop shadow. */
+.media-container {
+    flex: 0 0 50%;
+    min-width: 0;
+    box-sizing: border-box;
+    padding: 20px;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+    overflow: visible;
+    transition: flex-basis 1s ease-in-out, padding 1s ease-in-out, opacity 1s ease-in-out,
+        overflow 0s linear 1s allow-discrete;
+}
+
+.slide.collapsed .media-container {
+    flex-basis: 0;
+    padding: 0;
+    opacity: 0;
+    overflow: hidden;
+    transition: flex-basis 1s ease-in-out, padding 1s ease-in-out, opacity 1s ease-in-out,
+        overflow 0s linear 0s allow-discrete;
+}
+
+.slide.no-transition .media-container {
+    transition: none;
+}
+
+.profile-info {
+    display: flex;
+    align-items: center;
+    justify-content: flex-start;
+    margin-bottom: 20px;
+}
+
+.profile-picture {
+    width: 50px;
+    height: 50px;
+    border-radius: 50%;
+    object-fit: cover;
+    margin-right: 15px;
+}
+
+.profile-details {
+    display: flex;
+    flex-direction: column;
+}
+
+.profile-name {
+    font-weight: 700;
+    font-size: 1.8rem;
+}
+
+.profile-source,
+.post-date {
+    font-size: 0.9rem;
+    color: #555;
+}
+
+.post-text {
+    font-size: 1.65rem;
+    line-height: 1.5;
+    margin-bottom: 20px;
+    text-align: left;
+}
+
+.post-media {
+    width: 100%;
+    height: 100%;
+    display: flex;
+    justify-content: center;
+    align-items: center;
+}
+
+.media-image {
+    object-fit: contain;
+    border-radius: 15px;
+    max-width: 100%;
+    max-height: 100%;
+    box-shadow: var(--media-shadow);
+}
+
+.media-video {
+    height: 100%;
+    object-fit: contain;
+    border-radius: 15px;
+    box-shadow: var(--media-shadow);
+}
+
+/* Image gallery: all images share one box sized from the first image. */
+.post-media-gallery {
+    container-type: size;
+}
+
+.gallery {
+    position: relative;
+    width: min(100cqw, calc(100cqh * var(--ar, 1)));
+    aspect-ratio: var(--ar, 1);
+    border-radius: 15px;
+    overflow: hidden;
+    box-shadow: var(--media-shadow);
+}
+
+.gallery-image {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    border-radius: 15px;
+    opacity: 0;
+    transition: opacity 1s ease-in-out;
+}
+
+.gallery-image.current {
+    opacity: 1;
+}
+
+.gallery-counter {
+    position: absolute;
+    right: 10px;
+    bottom: 10px;
+    padding: 2px 10px;
+    border-radius: 999px;
+    background-color: var(--background);
+    color: #000;
+    font-size: 0.9rem;
+    opacity: 0.85;
+}
+
+.gallery-counter[hidden] {
+    display: none;
+}
+
+@media (max-width: 768px) {
+    .post-text {
+        font-size: 1rem;
+    }
+}
