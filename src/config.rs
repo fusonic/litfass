@@ -3,8 +3,6 @@
 
 use std::{fmt, path::PathBuf};
 
-use crate::media::AllowedHosts;
-
 #[derive(Clone, Debug)]
 pub struct Config {
     /// `error`, `warn`, `info` (default), `debug` or `trace`.
@@ -28,8 +26,9 @@ pub struct FrontendConfig {
 
 #[derive(Clone, Debug)]
 pub struct MediaProxyConfig {
-    /// Hosts the proxy may fetch from.
-    pub allowed_hosts: AllowedHosts,
+    /// Lets the proxy fetch from local and private addresses. Never read from the environment:
+    /// only tests set it, so they can serve media from `127.0.0.1`.
+    pub allow_private_addresses: bool,
     /// Days an item may be absent from the shown feed before it is deleted.
     pub max_age_days: u64,
     pub dir: PathBuf,
@@ -89,16 +88,12 @@ impl Config {
         };
 
         let media_proxy = if parse_bool(&var, "MEDIA_PROXY_ENABLED", false)? {
-            let raw = var("MEDIA_PROXY_ALLOWED_HOSTS")
-                .ok_or("MEDIA_PROXY_ALLOWED_HOSTS is required when MEDIA_PROXY_ENABLED is true")?;
-            let entries: Vec<&str> = raw.split(',').map(str::trim).collect();
-            let allowed_hosts = AllowedHosts::parse(&entries).map_err(|e| format!("MEDIA_PROXY_ALLOWED_HOSTS: {e}"))?;
             let max_age_days = parse_num(&var, "MEDIA_PROXY_MAX_AGE", 7)?;
             if max_age_days < 1 {
                 return Err("MEDIA_PROXY_MAX_AGE must be at least 1".into());
             }
             Some(MediaProxyConfig {
-                allowed_hosts,
+                allow_private_addresses: false,
                 max_age_days,
                 dir: PathBuf::from(var("MEDIA_PROXY_DIR").unwrap_or_else(|| "/tmp/media".into())),
             })

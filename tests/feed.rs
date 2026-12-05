@@ -141,19 +141,22 @@ struct Fixture {
     swat_url: String,
 }
 
-fn config_for(origin: SocketAddr, dir: &TempDir, proxy: bool, api_video: bool) -> litfass::config::Config {
-    let patterns = origin.to_string();
+fn config_for(dir: &TempDir, proxy: bool, api_video: bool) -> litfass::config::Config {
     let mut extra = vec![];
     if proxy {
         extra.push(("MEDIA_PROXY_ENABLED", "true"));
-        extra.push(("MEDIA_PROXY_ALLOWED_HOSTS", patterns.as_str()));
         extra.push(("MEDIA_PROXY_DIR", dir.path().to_str().unwrap()));
     }
     if api_video {
         extra.push(("API_VIDEO_ENABLED", "true"));
         extra.push(("API_VIDEO_TOKEN", "av-token"));
     }
-    test_config(&extra)
+    let mut cfg = test_config(&extra);
+    // The mock origin listens on 127.0.0.1.
+    if let Some(proxy) = cfg.media_proxy.as_mut() {
+        proxy.allow_private_addresses = true;
+    }
+    cfg
 }
 
 async fn fixture(proxy: bool, api_video: bool) -> Fixture {
@@ -162,7 +165,7 @@ async fn fixture(proxy: bool, api_video: bool) -> Fixture {
     let swat_url = start_swat(flags.clone(), origin).await;
     let api_video_url = start_api_video(flags.clone(), origin).await;
     let dir = TempDir::new().unwrap();
-    let cfg = config_for(origin, &dir, proxy, api_video);
+    let cfg = config_for(&dir, proxy, api_video);
     let state = App::with_endpoints(
         cfg,
         Endpoints {
@@ -222,7 +225,7 @@ async fn refresh_maps_transcodes_rewrites_and_prefetches() {
         image.url,
         format!("/media/{}", encode_token(&format!("http://{origin}/img.png")))
     );
-    assert_eq!(post.media[2].url, "https://elsewhere.invalid/x.jpg");
+    assert_eq!(token_url(&post.media[2].url), "https://elsewhere.invalid/x.jpg");
     assert_eq!(
         token_url(post.author.picture.as_deref().unwrap()),
         format!("http://{origin}/pic.png")
@@ -283,7 +286,7 @@ async fn snapshot_is_persisted_and_loaded_at_startup() {
     let written: Vec<Value> = serde_json::from_slice(&std::fs::read(&file).unwrap()).unwrap();
     assert_eq!(written.len(), 1);
 
-    let fresh = App::new(config_for(fx.origin, &fx.dir, true, false)).unwrap();
+    let fresh = App::new(config_for(&fx.dir, true, false)).unwrap();
     assert!(fresh.posts.load().is_empty());
     assert_eq!(feed::load_snapshot(&fresh).await, 1);
     assert_eq!(fresh.posts.load()[0].id, "swat:1");
@@ -310,19 +313,25 @@ async fn janitor_leaves_snapshot_alone() {
 }
 
 #[tokio::test]
-async fn media_route_serves_through_the_router() {
+async fn media_route_serves_only_registered_urls() {
     let fx = fixture(true, false).await;
     let url = format!("http://{}/img.png", fx.origin);
-    let res = http_get(app(&fx.state), &format!("/media/{}", encode_token(&url))).await;
+    let path = format!("/media/{}", encode_token(&url));
+    let before = http_get(app(&fx.state), &path).await;
+    assert_eq!(before.status(), StatusCode::NOT_FOUND, "not in the feed yet");
+
+    feed::refresh(&fx.state, &fx.provider).await;
+    let res = http_get(app(&fx.state), &path).await;
     assert_eq!(res.status(), StatusCode::OK);
     assert_eq!(body_string(res).await.as_bytes(), BODY);
 
-    let forbidden = http_get(
+    let unknown = http_get(
         app(&fx.state),
-        &format!("/media/{}", encode_token("http://127.0.0.1:1/x")),
+        &format!("/media/{}", encode_token(&format!("http://{}/other.png", fx.origin))),
     )
     .await;
-    assert_eq!(forbidden.status(), StatusCode::FORBIDDEN);
+    assert_eq!(unknown.status(), StatusCode::NOT_FOUND);
+    assert!(!fx.flags.origin_hits.lock().unwrap().iter().any(|h| h == "/other.png"));
 }
 
 #[tokio::test]
@@ -334,9 +343,15 @@ async fn media_route_is_404_when_the_proxy_is_disabled() {
 }
 
 #[tokio::test]
-async fn redirects_only_to_whitelisted_urls_are_followed() {
+async fn redirects_are_followed() {
     let fx = fixture(true, false).await;
     let origin = fx.origin;
+    let store = fx.state.media.as_ref().unwrap();
+    let mut post = common::sample_post();
+    post.media[0].url = format!("/media/{}", encode_token(&format!("http://{origin}/redir-bad")));
+    let mut ok_post = post.clone();
+    ok_post.media[0].url = format!("/media/{}", encode_token(&format!("http://{origin}/redir-ok")));
+    store.register(&[post, ok_post]);
 
     let bad = http_get(
         app(&fx.state),

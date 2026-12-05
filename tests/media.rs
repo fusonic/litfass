@@ -1,4 +1,4 @@
-//! Tests for the media caching proxy (allowed hosts, tokens, rewriting, store, janitor).
+//! Tests for the media caching proxy (tokens, rewriting, registry, store, janitor).
 
 use std::{
     collections::HashMap,
@@ -19,81 +19,12 @@ use chrono::{TimeZone, Utc};
 use http_body_util::BodyExt;
 use litfass::{
     media::{
-        AllowedHosts, decode_token, encode_token, janitor,
+        decode_token, encode_token, janitor,
         store::{MediaStore, key_for},
     },
     model::{Author, Media, MediaKind, Post},
 };
 use tempfile::TempDir;
-
-fn hosts(p: &[&str]) -> AllowedHosts {
-    AllowedHosts::parse(p).expect("valid hosts")
-}
-
-#[test]
-fn hosts_wildcard_and_exact() {
-    let p = hosts(&["*.fbcdn.net", "vod.api.video"]);
-    assert!(p.matches("https://scontent-fra5-1.xx.fbcdn.net/v/a.jpg?x=1"));
-    assert!(p.matches("https://a.fbcdn.net/x"));
-    assert!(
-        !p.matches("https://fbcdn.net/x"),
-        "bare domain is not matched by *.domain"
-    );
-    assert!(!p.matches("https://xfbcdn.net/x"));
-    assert!(p.matches("https://vod.api.video/vod/vi1/mp4/source.mp4"));
-    assert!(p.matches("HTTPS://VOD.API.VIDEO/x"));
-    assert!(!p.matches("https://a.vod.api.video/x"));
-    assert!(!AllowedHosts::default().matches("https://vod.api.video/x"));
-}
-
-#[test]
-fn hosts_cannot_be_tricked_through_url_structure() {
-    let p = hosts(&["*.fbcdn.net"]);
-    assert!(!p.matches("https://evil.example/.fbcdn.net/x"));
-    assert!(!p.matches("https://evil.example/?h=.fbcdn.net"));
-    assert!(!p.matches("https://evil.example#.fbcdn.net/"));
-    assert!(!p.matches("https://fbcdn.net.evil.example/x"));
-    assert!(!p.matches("https://user@x.fbcdn.net/"));
-    assert!(!p.matches("https://user:pw@x.fbcdn.net/"));
-    assert!(!p.matches("https://evil.example@x.fbcdn.net/x"));
-    assert!(!p.matches("https://x.fbcdn.net:evil@a.fbcdn.net/x"));
-    assert!(!p.matches("not a url"));
-}
-
-#[test]
-fn hosts_scheme_and_ports() {
-    let p = hosts(&["vod.api.video", "127.0.0.1:3097"]);
-    assert!(p.matches("http://vod.api.video/x"));
-    assert!(!p.matches("ftp://vod.api.video/x"));
-    assert!(!p.matches("file://vod.api.video/x"));
-    assert!(!p.matches("https://vod.api.video:8443/x"));
-    assert!(
-        p.matches("https://vod.api.video:443/x"),
-        "default port is normalised away"
-    );
-    assert!(p.matches("http://127.0.0.1:3097/a"));
-    assert!(!p.matches("http://127.0.0.1:9999/a"));
-    assert!(!p.matches("http://127.0.0.1/a"));
-}
-
-#[test]
-fn host_entry_validation() {
-    for bad in [
-        "",
-        "https://a.com",
-        "a.com/x",
-        "*",
-        "*.",
-        "a.*.com",
-        "*a.com",
-        "a.com:0",
-        "a.com:x",
-        "u@a.com",
-    ] {
-        assert!(AllowedHosts::parse(&[bad]).is_err(), "{bad}");
-    }
-    assert!(AllowedHosts::parse(&["a.com", "*.b.com:8080"]).is_ok());
-}
 
 #[test]
 fn token_round_trip_and_invalid() {
@@ -138,7 +69,7 @@ fn post(media: &[&str], picture: Option<&str>) -> Post {
 
 #[test]
 fn rewrite_media_and_picture() {
-    let p = hosts(&["vod.api.video", "cdn.swatio.app"]);
+    let p = |url: &str| !url.contains("other.com");
     let mut posts = vec![
         post(
             &["https://vod.api.video/a.mp4", "https://other.com/b.jpg"],
@@ -146,7 +77,7 @@ fn rewrite_media_and_picture() {
         ),
         post(&["/media/abc"], Some("https://other.com/p.png")),
     ];
-    let list = rewrite(&mut posts, &p);
+    let list = rewrite(&mut posts, p);
     assert_eq!(
         list,
         vec!["https://vod.api.video/a.mp4", "https://cdn.swatio.app/p.png"]
@@ -162,7 +93,7 @@ fn rewrite_media_and_picture() {
     assert_eq!(posts[1].media[0].url, "/media/abc");
     assert_eq!(posts[1].author.picture.as_deref(), Some("https://other.com/p.png"));
     // idempotent
-    assert!(rewrite(&mut posts, &p).is_empty());
+    assert!(rewrite(&mut posts, p).is_empty());
 }
 
 use litfass::media::rewrite;
@@ -220,11 +151,8 @@ struct Fixture {
 async fn fixture(max: Option<u64>) -> Fixture {
     let (addr, origin) = start_origin().await;
     let dir = TempDir::new().unwrap();
-    let mut store = MediaStore::new(
-        dir.path().to_path_buf(),
-        hosts(&[&addr.to_string()]),
-        reqwest::Client::new(),
-    );
+    // The mock origin listens on 127.0.0.1.
+    let mut store = MediaStore::new(dir.path().to_path_buf(), true).unwrap();
     if let Some(m) = max {
         store = store.with_max_object_bytes(m);
     }
@@ -270,6 +198,8 @@ impl Fixture {
                 HeaderValue::from_str(v).unwrap(),
             );
         }
+        self.store
+            .register(&[post(&[&format!("/media/{}", self.token(path))], None)]);
         let resp = self.store.handle(&self.token(path), &h, head).await;
         let (parts, body) = resp.into_parts();
         let bytes = body.collect().await.unwrap().to_bytes().to_vec();
@@ -329,11 +259,12 @@ async fn cached_range_and_head() {
 }
 
 #[tokio::test]
-async fn forbidden_and_bad_token() {
+async fn unregistered_and_bad_token() {
     let f = fixture(None).await;
     let h = HeaderMap::new();
-    let r = f.store.handle(&encode_token("https://evil.example/x"), &h, false).await;
-    assert_eq!(r.status(), StatusCode::FORBIDDEN);
+    let r = f.store.handle(&f.token("/video"), &h, false).await;
+    assert_eq!(r.status(), StatusCode::NOT_FOUND, "not registered");
+    assert_eq!(f.origin.hits("/video"), 0);
     let r = f.store.handle("%%%not-a-token", &h, false).await;
     assert_eq!(r.status(), StatusCode::NOT_FOUND);
     let r = f.store.handle(&encode_token("ftp://x/y"), &h, false).await;
@@ -366,13 +297,6 @@ async fn single_flight_prefetch() {
     f.store.prefetch(f.url("/slow"));
     tokio::time::sleep(Duration::from_millis(100)).await;
     assert_eq!(f.origin.hits("/slow"), 1, "cached, no new download");
-}
-
-#[tokio::test]
-async fn prefetch_ignores_non_whitelisted() {
-    let f = fixture(None).await;
-    f.store.prefetch("https://evil.example/x".into());
-    assert!(std::fs::read_dir(f.dir.path()).unwrap().next().is_none());
 }
 
 #[tokio::test]

@@ -129,8 +129,8 @@ impl DocumentRenderer {
 
     /// Returns the pages of a document, rendering it first if necessary.
     pub async fn render(&self, url: &str) -> Result<Vec<PageInfo>, String> {
-        if !self.store.is_whitelisted(url) {
-            return Err("URL is not whitelisted".into());
+        if !self.store.is_fetchable(url) {
+            return Err("URL points to a local or private address".into());
         }
         let key = key_for(url);
         if let Some(pages) = self.cached(&key).await {

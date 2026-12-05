@@ -38,7 +38,8 @@ providers are pluggable, so more can be added later.
 - Background refresh; the last good result stays on screen if SWAT.io is down, also across
   restarts.
 - Optional video conversion with api.video, without uploading anything twice.
-- Optional media proxy with a disk cache, host allow-list, `Range` support and expiry.
+- Optional media proxy with a disk cache, `Range` support and expiry; it only serves media
+  from the current feed and never connects to local addresses.
 - LinkedIn PDF carousels rendered to JPEG pages in pure Rust.
 - Configurable refresh interval and background colour.
 - No database, and no IP addresses or user agents are logged.
@@ -60,7 +61,6 @@ docker run -p 8080:8080 \
   -e API_VIDEO_ENABLED=true \
   -e API_VIDEO_TOKEN=<api-video-token> \
   -e MEDIA_PROXY_ENABLED=true \
-  -e 'MEDIA_PROXY_ALLOWED_HOSTS=vod.api.video,posts-swat-io.s3.eu-central-1.amazonaws.com,*.fbcdn.net,media.licdn.com' \
   ghcr.io/fusonic/litfass:latest
 ```
 
@@ -114,7 +114,6 @@ channels are shown.
 | Name | Description | Default |
 | --- | --- | --- |
 | `MEDIA_PROXY_ENABLED` | Serve images, videos and rendered PDF pages through the disk cache. Without it, URLs pass through unchanged, `/media` answers `404`, PDF documents are skipped and no snapshot is written. | `false` |
-| `MEDIA_PROXY_ALLOWED_HOSTS` | Comma-separated allow-list of hosts the proxy may fetch from: `host` or `*.domain`, optionally with `:port`. | required if the proxy is enabled; **no default** (see [below](#choosing-media_proxy_allowed_hosts)) |
 | `MEDIA_PROXY_MAX_AGE` | Days an item may be absent from the shown feed before it is deleted, at least `1`. | `7` |
 | `MEDIA_PROXY_DIR` | Directory of the media cache and the snapshot; created at startup. | `/tmp/media` |
 
@@ -123,36 +122,25 @@ channels are shown.
 Litfass checks the whole configuration before it starts and exits with a message such as
 `configuration error: PROVIDER_SWAT_IO_TOKEN is required when PROVIDER_SWAT_IO_ENABLED is true`
 if a value is invalid, a required variable is missing, no content provider is enabled or
-`MEDIA_PROXY_DIR` is not writable. It only logs a warning if `API_VIDEO_ENABLED` is true
-but `MEDIA_PROXY_ALLOWED_HOSTS` does not allow `vod.api.video`: converted videos then
-work, but are not cached.
+`MEDIA_PROXY_DIR` is not writable. `MEDIA_PROXY_ALLOWED_HOSTS` is no longer used: if it is
+still set, Litfass logs a warning and ignores it.
 
-### Choosing `MEDIA_PROXY_ALLOWED_HOSTS`
+### What the media proxy fetches
 
-`MEDIA_PROXY_ALLOWED_HOSTS` has **no default** and is **required when the media proxy is
-enabled**. Litfass only rewrites, fetches and caches URLs whose host is on this list, so
-you decide explicitly which origins it may contact. Allow these hosts for each source:
+The proxy has no host list to maintain. Every media URL in the feed is rewritten to
+`/media/...`, and the proxy only fetches URLs it put into the feed itself; any other
+`/media` request answers `404`. Media that is already cached is always served.
 
-| Source | Host | Content |
-| --- | --- | --- |
-| SWAT.io | `posts-swat-io.s3.eu-central-1.amazonaws.com` | Uploaded images, videos and LinkedIn PDF documents |
-| SWAT.io | `*.fbcdn.net` | Instagram and Facebook profile pictures and images |
-| SWAT.io | `media.licdn.com` | LinkedIn profile pictures and images |
-| api.video | `vod.api.video` | Converted MP4 files |
-
-Recommended value for SWAT.io and api.video combined (drop `vod.api.video` if you do not
-use api.video):
-
-```
-vod.api.video,posts-swat-io.s3.eu-central-1.amazonaws.com,*.fbcdn.net,media.licdn.com
-```
-
-The matching rules (wildcards, ports, examples) are in
-[How it works](docs/how-it-works.md#allowed-hosts-matching).
+For security reasons the proxy skips local addresses: it never connects to `localhost` or
+to loopback, private or link-local IP addresses, neither directly, nor through a redirect,
+nor through a host name that resolves to one. All other addresses are fetched normally. Media URLs on such an
+address are not rewritten, so the display loads them directly. This keeps the proxy from
+being used to reach the network it runs in, such as cloud metadata endpoints or internal
+services.
 
 ## Documentation
 
-- [How it works](docs/how-it-works.md): providers, videos, PDF carousels, media cache, snapshot, frontend, health check and host matching.
+- [How it works](docs/how-it-works.md): providers, videos, PDF carousels, media cache, snapshot, frontend, and health check.
 - [Architecture](docs/architecture.md): component diagram, request flow and module overview.
 - [Running on Kubernetes](docs/kubernetes.md): what a deployment needs.
 - [Kiosk setup](docs/kiosk.md): running the page in an Edge kiosk and inspecting it remotely.
@@ -162,10 +150,11 @@ The matching rules (wildcards, ports, examples) are in
 
 ### Why are some images or videos not cached?
 
-Only URLs whose host is in `MEDIA_PROXY_ALLOWED_HOSTS` are cached; other media is loaded
-by the display directly from its host. Find the host in the browser's network inspector
-(see [Kiosk setup](docs/kiosk.md)) and add it to the list. Without `MEDIA_PROXY_ENABLED`
-nothing is cached, and PDF carousels are skipped.
+Media on a local or private address is never proxied (see
+[What the media proxy fetches](#what-the-media-proxy-fetches)); the display loads it
+directly. A download that fails, for example because the origin is down or the host name
+resolves only to private addresses, is logged as a warning and the request answers `502`.
+Without `MEDIA_PROXY_ENABLED` nothing is cached, and PDF carousels are skipped.
 
 ### Why does a video show the original quality first?
 
@@ -177,8 +166,7 @@ switches to the MP4 and the display picks it up with its next page reload. See
 ### What happens when api.video is disabled?
 
 Videos always use their original URL, nothing is uploaded and no api.video account is
-needed. With the media proxy enabled the original files are still cached, if their host
-is allowed.
+needed. With the media proxy enabled the original files are still cached.
 
 ### How do I clear the cache?
 

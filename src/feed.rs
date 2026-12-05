@@ -66,16 +66,17 @@ pub async fn refresh(state: &AppState, provider: &dyn ContentProvider) {
         }
     }
 
-    if let Some(store) = &state.media
-        && let Some(proxy) = &state.cfg.media_proxy
-    {
-        for url in crate::media::rewrite(&mut posts, &proxy.allowed_hosts) {
+    if let Some(store) = &state.media {
+        for url in crate::media::rewrite(&mut posts, |url| store.is_fetchable(url)) {
             store.prefetch(url);
         }
     }
 
     let count = posts.len();
     let all = state.feed.replace(id, posts);
+    if let Some(store) = &state.media {
+        store.register(&all);
+    }
     state.posts.store(Arc::new(all.clone()));
     persist(state, &all).await;
     tracing::info!(
@@ -142,6 +143,9 @@ async fn load_from(state: &AppState, path: &Path) -> usize {
         grouped.entry(post.provider.clone()).or_default().push(post.clone());
     }
     *state.feed.by_provider.lock().unwrap() = grouped;
+    if let Some(store) = &state.media {
+        store.register(&posts);
+    }
     state.posts.store(Arc::new(posts));
     tracing::info!(posts = count, "loaded the stored snapshot");
     count

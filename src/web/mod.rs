@@ -21,16 +21,13 @@ use crate::{
     config::Config,
     documents::DocumentRenderer,
     feed::FeedState,
-    media::{AllowedHosts, store::MediaStore},
+    media::store::MediaStore,
     model::Post,
     transcode::{
         Transcoder,
         api_video::{self, ApiVideo},
     },
 };
-
-/// Maximum number of redirects followed when fetching proxied media.
-const MAX_MEDIA_REDIRECTS: usize = 5;
 
 pub struct App {
     pub cfg: Config,
@@ -62,23 +59,6 @@ impl Default for Endpoints {
     }
 }
 
-/// Client for proxied media: no total timeout (large videos), redirects only to whitelisted URLs.
-fn media_client(allowed: AllowedHosts) -> Result<reqwest::Client, reqwest::Error> {
-    reqwest::Client::builder()
-        .connect_timeout(Duration::from_secs(10))
-        .read_timeout(Duration::from_secs(60))
-        .redirect(reqwest::redirect::Policy::custom(move |attempt| {
-            if attempt.previous().len() >= MAX_MEDIA_REDIRECTS {
-                attempt.error("too many redirects")
-            } else if allowed.matches(attempt.url().as_str()) {
-                attempt.follow()
-            } else {
-                attempt.stop()
-            }
-        }))
-        .build()
-}
-
 pub type AppState = Arc<App>;
 
 impl App {
@@ -92,14 +72,7 @@ impl App {
             .connect_timeout(Duration::from_secs(10))
             .build()?;
         let media = match &cfg.media_proxy {
-            Some(proxy) => {
-                let allowed = proxy.allowed_hosts.clone();
-                Some(MediaStore::new(
-                    proxy.dir.clone(),
-                    allowed.clone(),
-                    media_client(allowed)?,
-                ))
-            }
+            Some(proxy) => Some(MediaStore::new(proxy.dir.clone(), proxy.allow_private_addresses)?),
             None => None,
         };
         let documents = media.clone().map(DocumentRenderer::new);
