@@ -302,6 +302,22 @@ function nextSlide() {
     showSlide((currentSlideIndex + 1) % slides.length);
 }
 
+function previousSlide() {
+    showSlide((currentSlideIndex - 1 + slides.length) % slides.length);
+}
+
+// Arrow keys move between posts (not between images of a gallery).
+document.addEventListener('keydown', event => {
+    if (slides.length === 0 || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    if (event.key === 'ArrowRight') {
+        event.preventDefault();
+        nextSlide();
+    } else if (event.key === 'ArrowLeft') {
+        event.preventDefault();
+        previousSlide();
+    }
+});
+
 // Relative German date
 function formatDate(dateString) {
     const date = new Date(dateString);
