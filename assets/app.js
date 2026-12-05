@@ -135,10 +135,7 @@ function buildSlide(post) {
     }
     const details = el('div', 'profile-details');
     details.appendChild(el('span', 'profile-name', author.name || ''));
-    const meta = el('div', 'profile-meta');
-    meta.appendChild(el('span', 'profile-source', networkName(post.network)));
-    meta.appendChild(el('span', 'post-date', formatDate(post.published_at)));
-    details.appendChild(meta);
+    details.appendChild(el('div', 'post-meta', `${networkName(post.network)} ${formatDate(post.published_at)}`));
     profileInfo.appendChild(details);
 
     const text = post.text || '';
