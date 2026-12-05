@@ -120,6 +120,12 @@ body {
     font-size: 1.8rem;
 }
 
+.profile-meta {
+    display: flex;
+    gap: 0.35em;
+    white-space: nowrap;
+}
+
 .profile-source,
 .post-date {
     font-size: 0.9rem;
