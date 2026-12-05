@@ -26,7 +26,7 @@ pub struct Author {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Media {
     pub kind: MediaKind,
-    /// Best URL to display: transcoded > original, proxied if whitelisted.
+    /// Best URL to display: transcoded > original, proxied if the media proxy is enabled.
     pub url: String,
     /// URL as delivered by the provider.
     pub original_url: String,

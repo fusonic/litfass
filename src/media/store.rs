@@ -10,6 +10,7 @@ use std::{
     time::{Duration, SystemTime},
 };
 
+use arc_swap::ArcSwap;
 use axum::{
     body::Body,
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
@@ -22,7 +23,8 @@ use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
 use tower_http::services::ServeFile;
 
-use super::{AllowedHosts, decode_token};
+use super::{decode_token, guard};
+use crate::model::Post;
 
 /// Largest object that is cached (like Squid's `maximum_object_size`).
 pub const MAX_OBJECT_BYTES: u64 = 2 * 1024 * 1024 * 1024;
@@ -48,8 +50,12 @@ pub struct Sidecar {
 
 struct Inner {
     dir: PathBuf,
-    allowed: AllowedHosts,
+    /// Tests only: lets the proxy fetch from local and private addresses.
+    allow_private: bool,
     http: reqwest::Client,
+    /// Cache keys of the URLs the current snapshot references; only these are fetched for
+    /// browsers (see [`MediaStore::handle`]).
+    registered: ArcSwap<HashSet<String>>,
     max_object_bytes: u64,
     /// Keys with a download in progress (single-flight).
     inflight: Mutex<HashSet<String>>,
@@ -107,14 +113,22 @@ fn plain(status: StatusCode) -> Response {
 }
 
 impl MediaStore {
-    pub fn new(dir: PathBuf, allowed: AllowedHosts, http: reqwest::Client) -> Self {
-        Self(Arc::new(Inner {
+    /// `allow_private` lets the proxy fetch from local and private addresses: tests only.
+    pub fn new(dir: PathBuf, allow_private: bool) -> Result<Self, reqwest::Error> {
+        Ok(Self(Arc::new(Inner {
             dir,
-            allowed,
-            http,
+            allow_private,
+            http: guard::client(allow_private)?,
+            registered: ArcSwap::default(),
             max_object_bytes: MAX_OBJECT_BYTES,
             inflight: Mutex::new(HashSet::new()),
-        }))
+        })))
+    }
+
+    /// Replaces the registry with the proxied URLs `posts` reference. Call it before the posts
+    /// are published, so browsers never see a URL the proxy does not know yet.
+    pub fn register(&self, posts: &[Post]) {
+        self.0.registered.store(Arc::new(super::referenced_keys(posts)));
     }
 
     /// Only for tests; call before the store is cloned.
@@ -129,14 +143,16 @@ impl MediaStore {
         &self.0.dir
     }
 
-    pub fn is_whitelisted(&self, url: &str) -> bool {
-        self.0.allowed.matches(url)
+    /// Whether the proxy may fetch `url` (see [`guard::is_fetchable`]).
+    pub fn is_fetchable(&self, url: &str) -> bool {
+        guard::is_fetchable(url, self.0.allow_private)
     }
 
-    /// Downloads a whitelisted URL into memory (redirects stay whitelisted); fails above `max` bytes.
+    /// Downloads a URL into memory (no local or private addresses, redirects included); fails above
+    /// `max` bytes.
     pub async fn fetch_limited(&self, url: &str, max: u64) -> Result<Vec<u8>, String> {
-        if !self.is_whitelisted(url) {
-            return Err("URL is not whitelisted".into());
+        if !self.is_fetchable(url) {
+            return Err("URL points to a local or private address".into());
         }
         let resp = self
             .0
@@ -182,10 +198,10 @@ impl MediaStore {
         (file.is_file() && file.len() == meta.length).then_some(meta)
     }
 
-    /// Starts a background download unless the URL is not whitelisted, already cached or
-    /// already being downloaded.
+    /// Starts a background download unless the URL points to a local or private address, is
+    /// already cached or already being downloaded.
     pub fn prefetch(&self, url: String) {
-        if !self.0.allowed.matches(&url) {
+        if !self.is_fetchable(&url) {
             return;
         }
         let key = key_for(&url);
@@ -312,18 +328,22 @@ impl MediaStore {
     }
 
     /// Serves `GET`/`HEAD /media/{token}`.
+    ///
+    /// Cached items are always served (they were registered when they were fetched, and pages
+    /// still showing older posts keep working). Anything else is only fetched if the current
+    /// snapshot references it, so the proxy never fetches a URL it did not hand out itself.
     pub async fn handle(&self, token: &str, req_headers: &HeaderMap, head: bool) -> Response {
         let Some(url) = decode_token(token) else {
             return plain(StatusCode::NOT_FOUND);
         };
-        if !self.0.allowed.matches(&url) {
-            return plain(StatusCode::FORBIDDEN);
-        }
         let key = key_for(&url);
         if let Some(meta) = self.read_sidecar(&key).await
             && let Some(resp) = self.serve_cached(&key, &meta, req_headers, head).await
         {
             return resp;
+        }
+        if !self.0.registered.load().contains(&key) || !self.is_fetchable(&url) {
+            return plain(StatusCode::NOT_FOUND);
         }
         self.prefetch(url.clone());
         self.stream_upstream(&url, req_headers, head).await

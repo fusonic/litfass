@@ -40,6 +40,9 @@ async fn run() -> Result<(), BoxError> {
         .init();
 
     let cfg = Config::from_env().map_err(|e| format!("configuration error: {e}"))?;
+    if std::env::var_os("MEDIA_PROXY_ALLOWED_HOSTS").is_some() {
+        tracing::warn!("MEDIA_PROXY_ALLOWED_HOSTS is no longer used and can be removed");
+    }
     let port = port().map_err(|e| format!("configuration error: {e}"))?;
 
     if let Some(proxy) = &cfg.media_proxy {
@@ -65,18 +68,6 @@ async fn run() -> Result<(), BoxError> {
             state.clone(),
             Duration::from_secs(proxy.max_age_days.saturating_mul(86_400)),
         ));
-    }
-    if state.cfg.api_video.is_some() {
-        let covered = state
-            .cfg
-            .media_proxy
-            .as_ref()
-            .is_some_and(|p| p.allowed_hosts.matches("https://vod.api.video/x"));
-        if !covered {
-            tracing::warn!(
-                "API_VIDEO is enabled but vod.api.video is not in MEDIA_PROXY_ALLOWED_HOSTS; transcoded videos will not be cached"
-            );
-        }
     }
     let providers = providers::build(&state.cfg, &state.http);
     tracing::debug!("{} content provider(s) active", providers.len());

@@ -93,14 +93,17 @@ async fn fixture(proxy: bool, attachments: impl Fn(SocketAddr) -> Value) -> Fx {
     );
     let swat_url = format!("http://{}/api", spawn(swat).await);
     let dir = TempDir::new().unwrap();
-    let patterns = origin_addr.to_string();
     let mut extra = vec![];
     if proxy {
         extra.push(("MEDIA_PROXY_ENABLED", "true"));
-        extra.push(("MEDIA_PROXY_ALLOWED_HOSTS", patterns.as_str()));
         extra.push(("MEDIA_PROXY_DIR", dir.path().to_str().unwrap()));
     }
-    let state = App::new(test_config(&extra)).unwrap();
+    let mut cfg = test_config(&extra);
+    // The mock origin listens on 127.0.0.1.
+    if let Some(proxy) = cfg.media_proxy.as_mut() {
+        proxy.allow_private_addresses = true;
+    }
+    let state = App::new(cfg).unwrap();
     Fx {
         state,
         dir,
@@ -251,7 +254,7 @@ async fn broken_pdf_is_dropped_and_other_media_stay() {
 }
 
 #[tokio::test]
-async fn non_whitelisted_pdf_is_dropped_without_download() {
+async fn unreachable_pdf_is_dropped() {
     let fx = fixture(
         true,
         |_| json!([{"category": "document", "source_uploaded": "http://127.0.0.1:1/doc.pdf"}]),

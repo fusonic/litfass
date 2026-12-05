@@ -16,6 +16,6 @@ To inspect it remotely:
 - Look under the "Remote Target" section. The kiosk page is listed there with an
   "inspect" link.
 
-The network inspector shows which media hosts the page loads from. If a host is missing
-from `MEDIA_PROXY_ALLOWED_HOSTS`, its media is not cached (see the
+The network inspector shows which media the page loads from `/media` and which it loads
+directly from its host (media on local or private addresses, see the
 [FAQ](../README.md#faq)).

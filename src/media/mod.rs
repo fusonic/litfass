@@ -1,5 +1,6 @@
-//! Media caching proxy: URL patterns, tokens and rewriting.
+//! Media caching proxy: tokens, rewriting and the registry of served URLs.
 
+pub mod guard;
 pub mod janitor;
 pub mod store;
 
@@ -9,102 +10,6 @@ use crate::model::Post;
 
 /// Prefix of rewritten URLs.
 pub const MEDIA_PREFIX: &str = "/media/";
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-struct Entry {
-    /// `*.domain`: matches any subdomain of `host` (the domain), not the domain itself.
-    wildcard: bool,
-    host: String,
-    /// `None` means the scheme's default port.
-    port: Option<u16>,
-}
-
-/// Allow-list of hosts the proxy may fetch from.
-///
-/// Entries are `host` or `*.domain` (wildcard only as the complete leftmost label, matching any
-/// subdomain at any depth but not the domain itself), each with an optional `:port`. An entry
-/// without port only matches the scheme's default port. Only http(s) URLs without userinfo match;
-/// hosts are compared case-insensitively after the `url` crate's normalisation.
-#[derive(Clone, Debug, Default)]
-pub struct AllowedHosts(Vec<Entry>);
-
-impl AllowedHosts {
-    /// Parses entries such as `vod.api.video`, `*.fbcdn.net` or `127.0.0.1:3097`.
-    pub fn parse<S: AsRef<str>>(entries: &[S]) -> Result<Self, String> {
-        entries
-            .iter()
-            .map(|e| parse_entry(e.as_ref()))
-            .collect::<Result<Vec<_>, _>>()
-            .map(Self)
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.0.is_empty()
-    }
-
-    pub fn matches(&self, url: &str) -> bool {
-        let Ok(url) = url::Url::parse(url) else {
-            return false;
-        };
-        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
-            return false;
-        }
-        let Some(host) = url.host_str() else {
-            return false;
-        };
-        let port = url.port();
-        self.0.iter().any(|e| {
-            e.port == port
-                && if e.wildcard {
-                    host.len() > e.host.len() + 1
-                        && host.ends_with(e.host.as_str())
-                        && host.as_bytes()[host.len() - e.host.len() - 1] == b'.'
-                } else {
-                    host == e.host
-                }
-        })
-    }
-}
-
-fn parse_entry(raw: &str) -> Result<Entry, String> {
-    let bad = |why: &str| format!("`{raw}` {why}");
-    let entry = raw.trim().to_ascii_lowercase();
-    if entry.is_empty() {
-        return Err("empty entry".into());
-    }
-    if entry.contains("://") || entry.contains(['/', '?', '#', '@', '[', ']']) || entry.contains(char::is_whitespace) {
-        return Err(bad("must be a host name without scheme, path or userinfo"));
-    }
-    let (host, port) = match entry.split_once(':') {
-        Some((host, port)) => {
-            let port: u16 = port
-                .parse()
-                .ok()
-                .filter(|p| *p != 0)
-                .ok_or_else(|| bad("has an invalid port"))?;
-            (host, Some(port))
-        }
-        None => (entry.as_str(), None),
-    };
-    let (wildcard, domain) = match host.strip_prefix("*.") {
-        Some(domain) => (true, domain),
-        None => (false, host),
-    };
-    if domain.is_empty() {
-        return Err(bad("needs a host"));
-    }
-    if domain.contains('*') {
-        return Err(bad("may only use `*` as the complete leftmost label (`*.example.com`)"));
-    }
-    let domain = url::Host::parse(domain)
-        .map_err(|_| bad("is not a valid host name"))?
-        .to_string();
-    Ok(Entry {
-        wildcard,
-        host: domain,
-        port,
-    })
-}
 
 /// `base64url(url)` without padding.
 pub fn encode_token(url: &str) -> String {
@@ -144,12 +49,13 @@ pub fn referenced_keys(posts: &[Post]) -> std::collections::HashSet<String> {
     keys
 }
 
-/// Rewrites whitelisted media and author picture URLs to `/media/{token}`.
+/// Rewrites media and author picture URLs to `/media/{token}`, except those `fetchable` rejects
+/// (local or private addresses), which stay as they are.
 /// Returns the original URLs that were rewritten (deduplicated, in order), for prefetching.
-pub fn rewrite(posts: &mut [Post], allowed: &AllowedHosts) -> Vec<String> {
+pub fn rewrite(posts: &mut [Post], fetchable: impl Fn(&str) -> bool) -> Vec<String> {
     let mut rewritten: Vec<String> = Vec::new();
     let mut handle = |url: &mut String| {
-        if url.starts_with(MEDIA_PREFIX) || !allowed.matches(url) {
+        if url.starts_with(MEDIA_PREFIX) || !fetchable(url) {
             return;
         }
         let original = std::mem::replace(url, format!("{MEDIA_PREFIX}{}", encode_token(url)));

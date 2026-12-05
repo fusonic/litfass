@@ -50,8 +50,8 @@ enabled, Litfass downloads it and serves every display from its disk cache.
 ## PDF carousels
 
 A LinkedIn post with a PDF carousel (SWAT.io attachment category `document`) shows the
-pages as a gallery. Litfass downloads the PDF through the media proxy (its host must be in
-`MEDIA_PROXY_ALLOWED_HOSTS`) and renders the pages in pure Rust to JPEG images of 1080 px
+pages as a gallery. Litfass downloads the PDF through the media proxy (not from a local or private address)
+and renders the pages in pure Rust to JPEG images of 1080 px
 width: at most 20 pages, at most 50 MiB per PDF, one render at a time.
 
 The pages are stored under `<MEDIA_PROXY_DIR>/pages/<sha256>/` and served at
@@ -61,14 +61,25 @@ This only works with the media proxy enabled; otherwise documents are skipped.
 
 ## Media cache
 
-With `MEDIA_PROXY_ENABLED`, URLs of images, profile pictures and videos on a host in
-`MEDIA_PROXY_ALLOWED_HOSTS` are rewritten to `/media/<token>`; other URLs pass through
-unchanged, so the display loads them directly from their host. Without
-`MEDIA_PROXY_ENABLED` nothing is cached and PDF carousels are skipped.
+With `MEDIA_PROXY_ENABLED`, URLs of images, profile pictures and videos are rewritten to
+`/media/<token>`. URLs on a local or private address pass through unchanged, so the
+display loads them directly. Without `MEDIA_PROXY_ENABLED` nothing is cached and PDF
+carousels are skipped.
 
-- **No open proxy.** The token only encodes the URL, and the allowed hosts are checked
-  again on every `/media` request, not only when rewriting. Redirects from an origin are
-  followed only if the target URL is allowed as well.
+- **No open proxy.** The token only encodes the URL, but the proxy keeps a registry of the
+  URLs the current snapshot references (rebuilt on every refresh and when `feed.json` is
+  loaded at startup) and only fetches those. Any other token answers `404`, unless the
+  file is already in the cache.
+- **No local addresses.** For security reasons the proxy never connects to `localhost` or
+  to local and private addresses: `0.0.0.0/8`, loopback (`127/8`, `::1`), private
+  (`10/8`, `172.16/12`, `192.168/16`), shared (`100.64/10`, used by some clouds for
+  metadata), link-local (`169.254/16`, `fe80::/10`), IPv6 unique local (`fc00::/7`) and
+  site-local (`fec0::/10`), including IPv4-mapped IPv6 forms. Every other address is
+  fetched. IP literals and `*.localhost` names are rejected before the request; host names
+  are resolved and their local or private addresses dropped, so a public name pointing at
+  a private address fails too. Redirects are followed (at most five)
+  only to URLs that pass the same check. This protects cloud metadata endpoints and
+  internal services from requests through the proxy.
 - **Downloads.** A miss is downloaded once, even if several displays ask at the same time,
   and written atomically (temp file and rename), so a half-downloaded file is never
   served. While a file is downloading, the response is streamed from upstream and the file
@@ -90,31 +101,6 @@ unchanged, so the display loads them directly from their host. Without
   alive. The cleanup also removes leftovers of interrupted downloads and renders.
 
 To clear the cache by hand, see the [FAQ](../README.md#faq).
-
-## Allowed hosts matching
-
-`MEDIA_PROXY_ALLOWED_HOSTS` decides which URLs the media proxy rewrites, fetches and
-caches. The per-source hosts and the recommended value are listed in
-[Choosing `MEDIA_PROXY_ALLOWED_HOSTS`](../README.md#choosing-media_proxy_allowed_hosts).
-
-Rules:
-
-- An entry is a host name, or `*.domain`. The `*` is only allowed as the whole leftmost
-  label; `*.domain` allows every subdomain of `domain`, but not `domain` itself.
-- An optional `:port` allows exactly that port. Without a port, only the scheme's default
-  port (443 for `https`, 80 for `http`) is allowed.
-- Only `http` and `https` URLs match, and URLs with user info (`user:pass@host`) never do.
-- Host names are compared case-insensitively. Scheme, path and query are not part of an
-  entry.
-
-| Entry | Matches | Does not match |
-| --- | --- | --- |
-| `media.licdn.com` | `https://media.licdn.com/dms/image/abc.jpg?e=1` | `https://media.licdn.com.example.org/x`, `https://cdn.media.licdn.com/x`, `https://media.licdn.com:8443/x` |
-| `*.fbcdn.net` | `https://scontent-vie1-1.xx.fbcdn.net/v/t51/x.jpg?oh=1` | `https://fbcdn.net/x` (no subdomain), `https://evil.example/.fbcdn.net/x`, `ftp://scontent.fbcdn.net/x` |
-| `cdn.example.org:8443` | `https://cdn.example.org:8443/x` | `https://cdn.example.org/x` (other port) |
-
-If media from another host is not cached (see the [FAQ](../README.md#faq)), add its host
-as another entry.
 
 ## Snapshot
 

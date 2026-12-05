@@ -37,22 +37,14 @@ fn defaults() {
 
 #[test]
 fn media_proxy_defaults_and_values() {
-    let c = cfg(&[
-        ("MEDIA_PROXY_ENABLED", "true"),
-        ("MEDIA_PROXY_ALLOWED_HOSTS", " VOD.api.video , *.fbcdn.net,a.test:8080 "),
-    ])
-    .unwrap();
+    let c = cfg(&[("MEDIA_PROXY_ENABLED", "true")]).unwrap();
     let p = c.media_proxy.unwrap();
-    assert!(p.allowed_hosts.matches("https://vod.api.video/x"));
-    assert!(p.allowed_hosts.matches("https://x.fbcdn.net/x"));
-    assert!(p.allowed_hosts.matches("http://a.test:8080/x"));
-    assert!(!p.allowed_hosts.matches("http://a.test/x"));
+    assert!(!p.allow_private_addresses);
     assert_eq!(p.max_age_days, 7);
     assert_eq!(p.dir, PathBuf::from("/tmp/media"));
 
     let c = cfg(&[
         ("MEDIA_PROXY_ENABLED", "1"),
-        ("MEDIA_PROXY_ALLOWED_HOSTS", "x"),
         ("MEDIA_PROXY_MAX_AGE", "7"),
         ("MEDIA_PROXY_DIR", "/data"),
     ])
@@ -63,37 +55,15 @@ fn media_proxy_defaults_and_values() {
 
 #[test]
 fn media_proxy_is_ignored_when_disabled() {
-    let c = cfg(&[("MEDIA_PROXY_ALLOWED_HOSTS", "ftp://invalid")]).unwrap();
+    let c = cfg(&[("MEDIA_PROXY_MAX_AGE", "0")]).unwrap();
     assert!(c.media_proxy.is_none());
 }
 
 #[test]
 fn media_proxy_validation() {
     let on = ("MEDIA_PROXY_ENABLED", "true");
-    assert!(err(&[on]).contains("MEDIA_PROXY_ALLOWED_HOSTS is required"));
-    for bad in [
-        " , ",
-        "a,,b",
-        "https://a.com",
-        "a.com/x",
-        "a.com?x",
-        "*",
-        "*.",
-        "a.*.com",
-        "*a.com",
-        "**.a.com",
-        "a.com:",
-        "a.com:0",
-        "a.com:70000",
-        "a.com:x",
-        "u@a.com",
-    ] {
-        let e = err(&[on, ("MEDIA_PROXY_ALLOWED_HOSTS", bad)]);
-        assert!(e.contains("MEDIA_PROXY_ALLOWED_HOSTS"), "{bad}: {e}");
-    }
-    let ok = ("MEDIA_PROXY_ALLOWED_HOSTS", "a");
-    assert!(err(&[on, ok, ("MEDIA_PROXY_MAX_AGE", "0")]).contains("MEDIA_PROXY_MAX_AGE"));
-    assert!(err(&[on, ok, ("MEDIA_PROXY_MAX_AGE", "x")]).contains("MEDIA_PROXY_MAX_AGE"));
+    assert!(err(&[on, ("MEDIA_PROXY_MAX_AGE", "0")]).contains("MEDIA_PROXY_MAX_AGE"));
+    assert!(err(&[on, ("MEDIA_PROXY_MAX_AGE", "x")]).contains("MEDIA_PROXY_MAX_AGE"));
 }
 
 #[test]
