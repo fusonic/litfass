@@ -120,8 +120,7 @@ body {
     font-size: 1.8rem;
 }
 
-.profile-source,
-.post-date {
+.post-meta {
     font-size: 0.9rem;
     color: #555;
 }
