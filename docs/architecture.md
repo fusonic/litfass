@@ -2,12 +2,6 @@
 
 [Back to the README](../README.md)
 
-Litfass is one process: it fetches posts in the background, keeps them in memory and
-serves the page, the API and the media cache on one origin. For the runtime behaviour in
-detail see [How it works](how-it-works.md).
-
-## Overview
-
 ```mermaid
 flowchart LR
     kiosk["Kiosk browser"] -- "/, /api/posts, /media" --> litfass["Litfass"]
@@ -19,35 +13,29 @@ flowchart LR
 
 ## Request flow
 
-1. A provider loop queries SWAT.io, the transcoder matches or uploads videos at api.video,
-   media URLs are rewritten to `/media/...` and registered with the media store, and the
-   result replaces the in-memory snapshot (and `feed.json`). New media is prefetched into
-   the disk cache.
-2. The kiosk browser loads `/`, fetches `/api/posts` (answered from memory) and requests
-   images, videos and PDF pages from `/media/...`.
-3. `/media` serves from the disk cache. On a miss, Litfass checks that the current snapshot
-   references the URL, fetches the file from its origin (no local or private addresses) and
-   streams it to the browser while storing it.
+1. A provider loop queries SWAT.io, the transcoder resolves videos at api.video, media URLs
+   are rewritten to `/media/...` and registered, and the result replaces the in-memory
+   snapshot and `feed.json`. New media is prefetched.
+2. The browser loads `/`, then `/api/posts` (from memory) and `/media/...`.
+3. `/media` serves from disk. On a miss it checks the URL is registered, fetches it and
+   streams it while storing it.
 
 ## Modules
 
-The binary in `src/main.rs` only wires the configuration and the HTTP server together;
-everything else is a library (`src/lib.rs`) so the tests in `tests/` can use it directly.
+`src/main.rs` only wires configuration and server; everything else is in the library
+(`src/lib.rs`) so tests can use it.
 
 | Module | Purpose |
 | --- | --- |
-| `src/config.rs` | Reads and validates the configuration from environment variables. |
-| `src/model.rs` | Provider-neutral post model, as served by `GET /api/posts`. |
-| `src/feed.rs` | Refresh pipeline: fetch, transcode, rewrite media URLs, publish the snapshot and persist `feed.json`. |
-| `src/providers/` | Content providers, the sources of posts; `swat.rs` is the SWAT.io GraphQL provider. |
-| `src/transcode/` | Video transcoding services; `api_video.rs` matches, uploads and resolves videos at api.video. |
-| `src/documents.rs` | Renders PDF documents (LinkedIn carousels) to one JPEG per page. |
-| `src/media/mod.rs` | Media proxy: tokens, URL rewriting and the keys the snapshot references. |
-| `src/media/guard.rs` | Keeps the proxy away from local and private addresses (URL check, DNS filter, redirect policy). |
-| `src/media/store.rs` | Disk store for proxied media: registry of served URLs, downloads, atomic writes, `Range` serving. |
-| `src/media/janitor.rs` | Deletes expired cache entries and leftover temp files. |
-| `src/web/` | HTTP layer: router, shared state and the handlers for the page, `/api/posts`, `/media` and `/_health`. |
-| `src/assets.rs` | Static assets embedded in the binary, served under content-hashed names. |
-
-The page is an Askama template in `templates/`; the stylesheet, script and images are in
-`assets/`.
+| `src/config.rs` | Configuration from environment variables. |
+| `src/model.rs` | Provider-neutral post model served by `/api/posts`. |
+| `src/feed.rs` | Refresh pipeline: fetch, transcode, rewrite URLs, publish and persist. |
+| `src/providers/` | Content providers; `swat.rs` is SWAT.io. |
+| `src/transcode/` | Video transcoding; `api_video.rs` is api.video. |
+| `src/documents.rs` | PDF to JPEG rendering. |
+| `src/media/mod.rs` | Media tokens and URL rewriting. |
+| `src/media/guard.rs` | Blocks local and private addresses (URL check, DNS filter, redirects). |
+| `src/media/store.rs` | Disk store: URL registry, downloads, atomic writes, `Range`. |
+| `src/media/janitor.rs` | Expiry and temp file cleanup. |
+| `src/web/` | Router and handlers for `/`, `/api/posts`, `/media`, `/_health`. |
+| `src/assets.rs` | Embedded static assets with content-hashed names. |
