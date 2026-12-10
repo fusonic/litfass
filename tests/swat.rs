@@ -5,7 +5,7 @@ mod common;
 use std::sync::{Arc, Mutex};
 
 use axum::{Router, extract::State, http::HeaderMap, http::StatusCode, routing::post};
-use chrono::{Days, Duration, SecondsFormat, Utc};
+use jiff::{SignedDuration as Duration, Timestamp, ToSpan, tz::Offset};
 use litfass::{
     config::SwatConfig,
     model::MediaKind,
@@ -62,7 +62,7 @@ fn provider(url: String) -> SwatProvider {
 }
 
 fn ts(offset: Duration) -> String {
-    (Utc::now() + offset).to_rfc3339_opts(SecondsFormat::Secs, true)
+    (Timestamp::now() + offset).strftime("%Y-%m-%dT%H:%M:%SZ").to_string()
 }
 
 fn page(posts: Vec<Value>, after: Option<&str>) -> (u16, String) {
@@ -74,7 +74,7 @@ fn simple_post(id: u64) -> Value {
     json!({
         "id": id,
         "published": true,
-        "publication_at": ts(Duration::hours(-1)),
+        "publication_at": ts(Duration::from_hours(-1)),
         "message": format!("post {id}"),
         "profile": {"name": "N", "picture": null, "link": "https://www.linkedin.com/company/x"},
         "attachments": [],
@@ -101,15 +101,15 @@ async fn sends_auth_variables_and_paginates() {
     for (auth, _) in reqs.iter() {
         assert_eq!(auth.as_deref(), Some("Bearer secret-token"));
     }
-    let today = Utc::now().date_naive();
+    let today = Offset::UTC.to_datetime(Timestamp::now()).date();
     let q0 = reqs[0].1["query"].as_str().unwrap();
     assert!(q0.contains("workspace_id: 42"));
     assert!(q0.contains("channel_ids: [7,8]"));
     assert!(q0.contains("order: asc"));
-    assert!(q0.contains(&format!("date_to: \"{}\"", today.format("%Y-%m-%d"))));
+    assert!(q0.contains(&format!("date_to: \"{}\"", today.strftime("%Y-%m-%d"))));
     assert!(q0.contains(&format!(
         "date_from: \"{}\"",
-        (today - Days::new(10)).format("%Y-%m-%d")
+        today.checked_sub(10.days()).unwrap().strftime("%Y-%m-%d")
     )));
     assert!(!q0.contains("after:"));
     assert!(q0.contains("pagination {"));
@@ -134,13 +134,14 @@ async fn filters_unpublished_and_future_posts() {
     let mut unpublished = simple_post(2);
     unpublished["published"] = json!(false);
     let mut future = simple_post(3);
-    future["publication_at"] = json!(ts(Duration::hours(2)));
+    future["publication_at"] = json!(ts(Duration::from_hours(2)));
     let mut bad_date = simple_post(4);
     bad_date["publication_at"] = json!("garbage");
     let mut naive = simple_post(5);
     naive["publication_at"] = json!(
-        (Utc::now() - Duration::hours(3))
-            .format("%Y-%m-%d %H:%M:%S")
+        Offset::UTC
+            .to_datetime(Timestamp::now() - Duration::from_hours(3))
+            .strftime("%Y-%m-%d %H:%M:%S")
             .to_string()
     );
     let (url, _) = start(move |_, _| {
@@ -180,7 +181,7 @@ async fn maps_posts() {
         ],
     });
     let with_picture = json!({
-        "id": 9, "published": true, "publication_at": ts(Duration::minutes(-5)),
+        "id": 9, "published": true, "publication_at": ts(Duration::from_mins(-5)),
         "message": "hi",
         "profile": {"name": "Jane", "picture": "https://cdn/a.png", "link": "https://www.instagram.com/jane"},
         "attachments": null,
@@ -197,7 +198,7 @@ async fn maps_posts() {
     assert_eq!(p.author.name, "");
     assert_eq!(p.author.picture, None);
     assert_eq!(p.author.url.as_deref(), Some("https://twitter.com/foo"));
-    assert_eq!(p.published_at.to_rfc3339(), "2026-01-02T02:04:05+00:00");
+    assert_eq!(p.published_at.to_string(), "2026-01-02T02:04:05Z");
     assert_eq!(p.media.len(), 2);
     assert_eq!(p.media[0].kind, MediaKind::Video);
     assert_eq!(p.media[0].url, "https://cdn/v.mp4");
@@ -288,7 +289,7 @@ async fn build_returns_swat_provider_when_enabled() {
 #[tokio::test]
 async fn maps_document_attachments() {
     let post = json!({
-        "id": 1, "published": true, "publication_at": ts(Duration::hours(-1)),
+        "id": 1, "published": true, "publication_at": ts(Duration::from_hours(-1)),
         "message": "carousel",
         "profile": {"name": "N", "picture": null, "link": "https://www.linkedin.com/company/x"},
         "attachments": [

@@ -24,11 +24,11 @@ use axum::{
     http::{HeaderMap, HeaderValue, Method, Request, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
 use hayro::{
     PixmapSettings, RenderCache, RenderSettings, hayro_interpret::InterpreterSettings, hayro_syntax::Pdf,
     vello_cpu::color::palette::css::WHITE,
 };
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use tokio::sync::Semaphore;
 use tower_http::services::ServeFile;
@@ -63,7 +63,7 @@ pub struct PageInfo {
 pub struct PagesManifest {
     pub url: String,
     pub pages: Vec<PageInfo>,
-    pub rendered_at: DateTime<Utc>,
+    pub rendered_at: Timestamp,
 }
 
 #[derive(Clone)]
@@ -319,7 +319,7 @@ fn render_to_dir(pdf: &[u8], url: &str, dir: &Path) -> Result<Vec<PageInfo>, Str
     let manifest = PagesManifest {
         url: url.to_owned(),
         pages: infos.clone(),
-        rendered_at: Utc::now(),
+        rendered_at: Timestamp::now(),
     };
     let json = serde_json::to_vec(&manifest).map_err(|e| e.to_string())?;
     std::fs::write(dir.join(PAGES_MARKER), json).map_err(|e| e.to_string())?;

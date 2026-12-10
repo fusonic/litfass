@@ -16,8 +16,8 @@ use axum::{
     http::{HeaderMap, HeaderName, HeaderValue, Method, Request, StatusCode, header},
     response::{IntoResponse, Response},
 };
-use chrono::{DateTime, Utc};
 use futures_util::StreamExt;
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use tokio::io::AsyncWriteExt;
@@ -45,7 +45,7 @@ pub struct Sidecar {
     pub content_type: String,
     pub length: u64,
     pub etag: Option<String>,
-    pub fetched_at: DateTime<Utc>,
+    pub fetched_at: Timestamp,
 }
 
 struct Inner {
@@ -307,7 +307,7 @@ impl MediaStore {
             content_type,
             length: total,
             etag,
-            fetched_at: Utc::now(),
+            fetched_at: Timestamp::now(),
         };
         let side_tmp = side.with_file_name(temp_name(
             side.file_stem().and_then(|s| s.to_str()).unwrap_or("x"),

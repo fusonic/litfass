@@ -8,7 +8,6 @@ use axum::{
     body::Body,
     http::{Request, Response},
 };
-use chrono::{TimeZone, Utc};
 use http_body_util::BodyExt;
 use litfass::{
     App, AppState,
@@ -41,7 +40,7 @@ pub fn sample_post() -> Post {
         id: "swat:123".into(),
         provider: "swat".into(),
         network: Some("linkedin".into()),
-        published_at: Utc.with_ymd_and_hms(2026, 12, 1, 9, 0, 0).unwrap(),
+        published_at: "2026-12-01T09:00:00Z".parse().unwrap(),
         text: "Hello Litfass".into(),
         author: Author {
             name: "Acme".into(),

@@ -3,7 +3,7 @@
 use std::time::Duration;
 
 use async_trait::async_trait;
-use chrono::{DateTime, NaiveDateTime, Utc};
+use jiff::{Timestamp, ToSpan, civil, tz::Offset};
 use serde::Deserialize;
 use serde_json::{Value, json};
 
@@ -123,11 +123,12 @@ impl ContentProvider for SwatProvider {
     }
 
     async fn fetch(&self) -> Result<Vec<Post>, ProviderError> {
-        let now = Utc::now();
-        let today = now.date_naive();
-        let to = today.format("%Y-%m-%d").to_string();
-        let from = (today - chrono::Days::new(u64::from(self.cfg.days)))
-            .format("%Y-%m-%d")
+        let now = Timestamp::now();
+        let today = Offset::UTC.to_datetime(now).date();
+        let to = today.strftime("%Y-%m-%d").to_string();
+        let from = today
+            .saturating_sub(i64::from(self.cfg.days).days())
+            .strftime("%Y-%m-%d")
             .to_string();
 
         let mut posts = Vec::new();
@@ -218,14 +219,14 @@ struct Attachment {
     source_uploaded_height: Option<Value>,
 }
 
-fn parse_date(s: &str) -> Option<DateTime<Utc>> {
-    if let Ok(dt) = DateTime::parse_from_rfc3339(s) {
-        return Some(dt.with_timezone(&Utc));
+fn parse_date(s: &str) -> Option<Timestamp> {
+    if let Ok(ts) = s.parse::<Timestamp>() {
+        return Some(ts);
     }
     // Assumption: naive timestamps are UTC.
-    NaiveDateTime::parse_from_str(s, "%Y-%m-%d %H:%M:%S")
+    civil::DateTime::strptime("%Y-%m-%d %H:%M:%S", s)
         .ok()
-        .map(|n| n.and_utc())
+        .and_then(|dt| Offset::UTC.to_timestamp(dt).ok())
 }
 
 fn dimension(v: &Option<Value>) -> Option<u32> {
@@ -264,7 +265,7 @@ fn network(link: &str) -> Option<&'static str> {
     }
 }
 
-fn map_post(raw: RawPost, now: DateTime<Utc>) -> Option<Post> {
+fn map_post(raw: RawPost, now: Timestamp) -> Option<Post> {
     let id = match raw.id? {
         Value::String(s) => s,
         Value::Number(n) => n.to_string(),

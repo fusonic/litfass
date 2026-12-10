@@ -18,8 +18,8 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use chrono::{SecondsFormat, Utc};
 use common::{app, body_string, get as http_get, make_pdf, test_config};
+use jiff::{SignedDuration, Timestamp};
 use litfass::{
     App, AppState,
     documents::{PagesManifest, TARGET_WIDTH},
@@ -77,7 +77,9 @@ struct Fx {
 async fn fixture(proxy: bool, attachments: impl Fn(SocketAddr) -> Value) -> Fx {
     let hits = Arc::new(Hits::default());
     let origin_addr = spawn(Router::new().fallback(get(origin)).with_state(hits.clone())).await;
-    let published = (Utc::now() - chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let published = (Timestamp::now() - SignedDuration::from_hours(1))
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let body = json!({"data": {"postList": {"pagination": {"after": null}, "posts": [{
         "id": 1, "published": true, "publication_at": published, "message": "m",
         "profile": {"name": "F", "picture": null, "link": "https://www.linkedin.com/company/x"},

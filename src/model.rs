@@ -1,6 +1,6 @@
 //! Provider-neutral post model, as served by `GET /api/posts`.
 
-use chrono::{DateTime, Utc};
+use jiff::Timestamp;
 use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
@@ -10,7 +10,7 @@ pub struct Post {
     pub provider: String,
     /// Social network the post came from, e.g. `linkedin`.
     pub network: Option<String>,
-    pub published_at: DateTime<Utc>,
+    pub published_at: Timestamp,
     pub text: String,
     pub author: Author,
     pub media: Vec<Media>,

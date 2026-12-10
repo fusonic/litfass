@@ -18,8 +18,8 @@ use axum::{
     response::{IntoResponse, Redirect},
     routing::{get, post},
 };
-use chrono::{SecondsFormat, Utc};
 use common::{app, body_string, get as http_get, test_config};
+use jiff::{SignedDuration, Timestamp};
 use litfass::{
     App, AppState,
     feed::{self, SNAPSHOT_FILE},
@@ -73,7 +73,9 @@ async fn swat_handler(State((f, origin)): State<(Shared, SocketAddr)>) -> impl I
     if f.swat_fail.load(Ordering::SeqCst) {
         return (StatusCode::INTERNAL_SERVER_ERROR, "boom".to_owned());
     }
-    let published = (Utc::now() - chrono::Duration::hours(1)).to_rfc3339_opts(SecondsFormat::Secs, true);
+    let published = (Timestamp::now() - SignedDuration::from_hours(1))
+        .strftime("%Y-%m-%dT%H:%M:%SZ")
+        .to_string();
     let body = json!({"data": {"postList": {"pagination": {"after": null}, "posts": [{
         "id": 1,
         "published": true,

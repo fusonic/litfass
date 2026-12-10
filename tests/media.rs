@@ -15,7 +15,6 @@ use axum::{
     response::IntoResponse,
     routing::get,
 };
-use chrono::{TimeZone, Utc};
 use http_body_util::BodyExt;
 use litfass::{
     media::{
@@ -47,7 +46,7 @@ fn post(media: &[&str], picture: Option<&str>) -> Post {
         id: "swat:1".into(),
         provider: "swat".into(),
         network: None,
-        published_at: Utc.with_ymd_and_hms(2025, 1, 1, 0, 0, 0).unwrap(),
+        published_at: "2025-01-01T00:00:00Z".parse().unwrap(),
         text: String::new(),
         author: Author {
             name: "A".into(),
